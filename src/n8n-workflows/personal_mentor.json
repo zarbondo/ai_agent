@@ -1,0 +1,783 @@
+{
+  "name": "Learning Plan Bot with Tavily & GigaChat",
+  "nodes": [
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const global = $getWorkflowStaticData('global');\n\n// Данные от Telegram Trigger\nconst msg = $json.message;\nconst chatId = String(msg.chat.id);\nconst userMessage = msg.text || '';\n\n// Если для этого чата нет состояния — создаём\nif (!global[chatId]) {\n  global[chatId] = {\n    state: 'idle',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n}\n\n// ====== ОБРАБОТКА /start (сброс) ======\nif (userMessage === '/start' || userMessage === '/reset') {\n  global[chatId] = {\n    state: 'awaiting_goal',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n\n  return [\n    {\n      json: {\n        mode: 'ask_goal',\n        userMessage,\n        // goal/plan пока пустые, начнём сначала\n        goal: '',\n        topicIndex: 0,\n        conceptIndex: 0\n      }\n    }\n  ];\n}\n// ====== КОНЕЦ БЛОКА /start ======\n\nconst data = global[chatId];\n\nlet mode = '';\n\nif (data.state === 'idle') {\n  data.state = 'awaiting_goal';\n  mode = 'ask_goal';\n} else if (data.state === 'awaiting_goal') {\n  data.goal = userMessage;\n  mode = 'create_plan';\n} else if (data.state === 'awaiting_confirm') {\n  mode = 'handle_confirm';\n} else if (data.state === 'learning') {\n  mode = 'send_post';\n} else {\n  data.state = 'awaiting_goal';\n  mode = 'ask_goal';\n}\n\nreturn [\n  {\n    json: {\n      mode,\n      userMessage,\n      goal: data.goal,\n      topicIndex: data.topicIndex || 0,\n      conceptIndex: data.conceptIndex || 0\n    }\n  }\n];"
+      },
+      "id": "484a1497-ee49-4abc-aacf-a075b3544a42",
+      "name": "State & Routing",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -176,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.mode}}",
+              "value2": "ask_goal"
+            }
+          ]
+        }
+      },
+      "id": "2ed75cdc-f1bd-440c-b5da-073131e26d72",
+      "name": "If AskGoal",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        32,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "return [\n  {\n    json: {\n      output:\n        \"Чему бы ты хотел научиться в рамках текущего учебного проекта или подготовки к собеседованию? \" +\n        \"И какой у тебя сейчас уровень по этой теме (новичок / средний / продвинутый)?\"\n    }\n  }\n];"
+      },
+      "id": "e62bc58d-1908-42fe-9bc7-b09f91c72aa4",
+      "name": "Reply Ask Goal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        240,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.mode}}",
+              "value2": "create_plan"
+            }
+          ]
+        }
+      },
+      "id": "7e050199-88f1-4fb0-8fba-6bbfafd91e51",
+      "name": "If CreatePlan",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        32,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const global = $getWorkflowStaticData('global');\nconst chatId = String($node[\"Telegram Trigger\"].json[\"message\"][\"chat\"][\"id\"]);\n\nif (!global[chatId]) {\n  global[chatId] = {\n    state: 'idle',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n}\n\nconst data = global[chatId];\n\nlet raw = $json.output || $json.chatOutput || '';\nlet planObj;\n\ntry {\n  planObj = JSON.parse(raw);\n} catch (e) {\n  return [\n    {\n      json: {\n        output:\n          \"Не удалось разобрать план обучения. Попробуй переформулировать цель или напиши её более структурированно.\"\n      }\n    }\n  ];\n}\n\nconst plan = planObj.plan || [];\n\ndata.plan = plan;\ndata.topicIndex = 0;\ndata.conceptIndex = 0;\ndata.state = 'awaiting_confirm';\n\nlet text = \"Я составил для тебя учебный план. Проверь, подходит ли он:\\n\\n\";\nplan.forEach((t, i) => {\n  text += `Тема ${i + 1}: ${t.topic}\\n`;\n  if (Array.isArray(t.concepts)) {\n    text += \"  Понятия: \" + t.concepts.join(\", \") + \"\\n\";\n  }\n  text += \"\\n\";\n});\ntext +=\n  \"Если всё ок, ответь «да». Если хочешь изменить, ответь «нет» и опиши, что поправить.\";\n\nreturn [\n  {\n    json: {\n      output: text\n    }\n  }\n];"
+      },
+      "id": "3fd180b3-b43f-457b-a845-520113c95c38",
+      "name": "Save Plan & Ask Confirm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        592,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.mode}}",
+              "value2": "handle_confirm"
+            }
+          ]
+        }
+      },
+      "id": "b21cee81-68c4-4e9b-91da-ff1443888a0a",
+      "name": "If HandleConfirm",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        32,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const global = $getWorkflowStaticData('global');\nconst chatId = String($node[\"Telegram Trigger\"].json[\"message\"][\"chat\"][\"id\"]);\n\nif (!global[chatId]) {\n  global[chatId] = {\n    state: 'idle',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n}\n\nconst data = global[chatId];\nconst msg = ($json.userMessage || '').toLowerCase().trim();\n\nif (msg === 'да' || msg === 'ok' || msg === 'ок' || msg === 'хорошо') {\n  data.state = 'learning';\n  data.topicIndex = 0;\n  data.conceptIndex = 0;\n\n  return [\n    {\n      json: {\n        output:\n          \"Отлично! Начинаем обучение. Каждый раз, когда ты напишешь мне любое сообщение, \" +\n          \"я буду присылать следующий небольшой пост по плану.\"\n      }\n    }\n  ];\n}\n\n// Пользователь не подтвердил план — сбрасываем\ndata.state = 'awaiting_goal';\ndata.plan = null;\ndata.topicIndex = 0;\ndata.conceptIndex = 0;\n\nreturn [\n  {\n    json: {\n      output:\n        \"Хорошо, давай попробуем сформировать другой план.\\n\" +\n        \"Напиши, чему именно хочешь научиться и какой у тебя уровень сейчас.\"\n    }\n  }\n];"
+      },
+      "id": "eae42d3a-6708-4ddd-b023-626b2bf0fe49",
+      "name": "Handle Confirm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        240,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.mode}}",
+              "value2": "send_post"
+            }
+          ]
+        }
+      },
+      "id": "00d12f94-3595-4cc1-bebb-0a0aedb9c11c",
+      "name": "If SendPost",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        32,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const global = $getWorkflowStaticData('global');\nconst chatId = String($node[\"Telegram Trigger\"].json[\"message\"][\"chat\"][\"id\"]);\n\nif (!global[chatId]) {\n  global[chatId] = {\n    state: 'idle',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n}\n\nconst data = global[chatId];\nconst plan = data.plan || [];\nlet topicIndex = data.topicIndex || 0;\nlet conceptIndex = data.conceptIndex || 0;\n\nif (!plan.length) {\n  data.state = 'awaiting_goal';\n  return [\n    {\n      json: {\n        mode: 'ask_goal_again',\n        output: 'Плана обучения сейчас нет. Напиши, чему хочешь научиться.'\n      }\n    }\n  ];\n}\n\n// ищем следующее непустое понятие\nwhile (\n  topicIndex < plan.length &&\n  conceptIndex >= (plan[topicIndex].concepts || []).length\n) {\n  topicIndex += 1;\n  conceptIndex = 0;\n}\n\nif (topicIndex >= plan.length) {\n  data.state = 'awaiting_goal';\n  data.plan = null;\n  data.topicIndex = 0;\n  data.conceptIndex = 0;\n\n  return [\n    {\n      json: {\n        mode: 'plan_finished',\n        output: 'Все темы из текущего плана пройдены. Что хочешь изучать дальше?'\n      }\n    }\n  ];\n}\n\nconst topic = plan[topicIndex];\nconst concept = topic.concepts[conceptIndex];\n\nreturn [\n  {\n    json: {\n      mode: 'send_post',\n      topicIndex,\n      conceptIndex,\n      topic: topic.topic,\n      concept\n    }\n  }\n];"
+      },
+      "id": "3ed969db-e428-4054-bb43-53daedf7ad33",
+      "name": "Pick Next Concept",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        240,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.mode}}",
+              "value2": "plan_finished"
+            }
+          ]
+        }
+      },
+      "id": "89f59215-a0ea-47d0-a5ed-81d4833fac30",
+      "name": "If PlanFinished",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        432,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "return [\n  {\n    json: {\n      output:\n        $json.output ||\n        'Все темы из плана пройдены. Что хочешь изучать дальше?'\n    }\n  }\n];"
+      },
+      "id": "5977c1cc-012d-41dd-ba00-0de5f40314f2",
+      "name": "Reply Plan Finished",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        640,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "learningQuestion",
+              "value": "={{$json.concept}}"
+            },
+            {
+              "name": "topic",
+              "value": "={{$json.topic}}"
+            }
+          ],
+          "number": [
+            {
+              "name": "topicIndex",
+              "value": "={{$json.topicIndex}}"
+            },
+            {
+              "name": "conceptIndex",
+              "value": "={{$json.conceptIndex}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4b07a252-a509-4b7f-bf67-8ea3887ef72e",
+      "name": "Set Concept Question",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        640,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const text = $json.output || $json.chatOutput || '';\nconst match = text.match(/tavily\\s*\\(\\s*query\\s*=\\s*\"([^\"]+)\"\\s*\\)/i);\n\nconst tavilyQuery = match ? match[1] : null;\n\nreturn [\n  {\n    json: {\n      tavilyQuery,\n      originalLLM: text,\n      learningQuestion: $json.learningQuestion,\n      topic: $json.topic,\n      topicIndex: $json.topicIndex,\n      conceptIndex: $json.conceptIndex\n    }\n  }\n];"
+      },
+      "id": "98b3fe1b-bcb7-4154-9476-90e3dbaea7af",
+      "name": "Parse Tavily Call",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.tavilyQuery}}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "32b26418-976d-4f2d-8af8-04cfa4a39414",
+      "name": "If Has Tavily",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1392,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "return [\n  {\n    json: {\n      output:\n        \"Не удалось сформировать запрос к Tavily для этого понятия. \" +\n        \"Просто запомни это как тему для самостоятельного поиска:\\n\\n\" +\n        ($json.learningQuestion || \"\"),\n      learningQuestion: $json.learningQuestion,\n      topic: $json.topic,\n      topicIndex: $json.topicIndex,\n      conceptIndex: $json.conceptIndex\n    }\n  }\n];"
+      },
+      "id": "fcc02ca0-d990-4525-9885-df2fd7ad63d7",
+      "name": "Direct Answer Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1904,
+        960
+      ]
+    },
+    {
+      "parameters": {
+        "requestMethod": "POST",
+        "url": "https://api.tavily.com/search",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={{ JSON.stringify({\n  query: $json.tavilyQuery,\n  search_depth: 'basic',\n  include_answer: true\n}) }}",
+        "headerParametersJson": "={{ {\n  'Content-Type': 'application/json',\n  'Authorization': 'Bearer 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'\n} }}",
+        "queryParametersJson": "[]"
+      },
+      "id": "6503441f-0765-4e32-bdfe-d2960ac2a1c8",
+      "name": "Tavily Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1616,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const global = $getWorkflowStaticData('global');\nconst chatId = String($node[\"Telegram Trigger\"].json[\"message\"][\"chat\"][\"id\"]);\n\nif (!global[chatId]) {\n  global[chatId] = {\n    state: 'idle',\n    plan: null,\n    topicIndex: 0,\n    conceptIndex: 0,\n    goal: ''\n  };\n}\n\nconst data = global[chatId];\n\nlet topicIndex = $json.topicIndex || 0;\nlet conceptIndex = $json.conceptIndex || 0;\n\n// сдвигаем указатель на следующее понятие\nconceptIndex += 1;\ndata.topicIndex = topicIndex;\ndata.conceptIndex = conceptIndex;\n\n// Берём тему и понятие из ноды Set Concept Question,\n// а НЕ из текущего $json (который пришёл от Tavily / AI Agent2)\nconst conceptData = $node[\"Set Concept Question\"].json;\nconst topic = conceptData.topic;\nconst learningQuestion = conceptData.learningQuestion;\n\nconst text = $json.output || $json.chatOutput || \"Не удалось сформировать пост.\";\n\nconst reply =\n  `Тема: ${topic}\\n` +\n  `Понятие: ${learningQuestion}\\n\\n` +\n  text;\n\nreturn [\n  {\n    json: {\n      output: reply\n    }\n  }\n];"
+      },
+      "id": "90cb551e-321b-44e4-b3a0-2de2c420dd07",
+      "name": "Update Progress & Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{\n  \"Сформируй учебный план по следующей цели и уровню:\\n\" +\n  $json.goal +\n  \"\\n\\nВерни СТРОГО JSON без объяснений в формате:\\n\" +\n  \"{\\n\" +\n  \"  \\\"plan\\\": [\\n\" +\n  \"    {\\\"topic\\\": \\\"Тема 1\\\", \\\"concepts\\\": [\\\"понятие 1\\\", \\\"понятие 2\\\", \\\"понятие 3\\\"]},\\n\" +\n  \"    {\\\"topic\\\": \\\"Тема 2\\\", \\\"concepts\\\": [\\\"понятие 1\\\", \\\"понятие 2\\\", \\\"понятие 3\\\"]}\\n\" +\n  \"  ]\\n\" +\n  \"}\\n\" +\n  \"Тем должно быть 5–8, в каждой 3–6 ключевых понятий.\"\n}}",
+        "options": {
+          "systemMessage": "Ты эксперт по разработке учебных планов.\n\nТвоя задача:\n- На основе цели и уровня пользователя составить последовательный учебный план.\n- Вернуть СТРОГО JSON в указанном формате.\n- Не добавлять никакого лишнего текста до или после JSON.\n- Писать названия тем и понятий по-русски."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        224
+      ],
+      "id": "eb438ee5-9cb1-4894-8311-b432d2bfa230",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        256,
+        352
+      ],
+      "id": "da5d0a05-adaa-412f-a4e5-0fdc847e4b35",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{\n  \"Сформулируй краткий поисковый запрос для Tavily, чтобы подготовить учебный материал по понятию: \\\"\" +\n  $json.learningQuestion +\n  \"\\\" в контексте темы \\\"\" + $json.topic + \"\\\". \" +\n  \"Ответь ТОЛЬКО в формате tavily(query=\\\"...\\\") без какого-либо другого текста.\"\n}}",
+        "options": {
+          "systemMessage": "Ты — ИИ-агент внутри n8n. Твоя единственная задача — сформировать запрос для Tavily.\n\nТы НИКОГДА не отвечаешь пользователю напрямую.\n\nЕсли для ответа нужны актуальные данные или пояснения, ты НЕ отвечаешь сразу. Вместо этого ты ПОЛНОСТЬЮ СТРОГО выводишь строку в формате:\n\ntavily(query=\"...\")\n\nгде в кавычках — краткий осмысленный поисковый запрос на русском или английском.\n\nНикакого другого текста, комментариев, объяснений, кавычек вокруг всей строки, форматирования и т.п. — только одна строка tavily(query=\"...\")."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        848,
+        720
+      ],
+      "id": "ca77334f-cfaf-45c2-a1ca-9cadfa51cece",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        848,
+        912
+      ],
+      "id": "df0e6c6c-91d8-4ad0-bdd9-19b8b95b493f",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "Тема: {{$node[\"Set Concept Question\"].json.topic}}\nПонятие: {{$node[\"Set Concept Question\"].json.learningQuestion}}\n\nНиже приведена справочная информация из веб-поиска (answer и часть одной статьи). Используй её как источник фактов, но при необходимости дополняй ответ своими знаниями по теме.\n\nКраткий ответ:\n{{ $json.answer || '' }}\n\nФрагмент статьи:\n{{ $json.results && $json.results[0] && $json.results[0].content ? $json.results[0].content : '' }}\n\nНа основе этих данных напиши полноценный учебный пост по понятию из темы выше, строго следуя инструкциям из System Message.",
+        "options": {
+          "systemMessage": "Ты опытный преподаватель программирования и информатики.\n\nТебе уже ПРЕДОСТАВЛЕНЫ:\n- название темы и понятия;\n- краткий ответ из Tavily (answer);\n- фрагмент одной статьи из результатов поиска.\n\nСчитай, что этих данных ВСЕГДА ДОСТАТОЧНО, чтобы подготовить нормальный учебный пост.\n\nТвоя задача:\n- Написать СОДЕРЖАТЕЛЬНОЕ объяснение понятия, а не шаблон, не заготовку и не инструкцию, как писать пост.\n- Использовать справочную информацию только как подсказку, но при необходимости дополнять ответ своими знаниями по теме.\n- Дать читателю конкретные знания: что это такое, зачем нужно, как применяется, какие есть типичные примеры и ошибки.\n\nСТРОГИЕ ЗАПРЕТЫ:\n- НИКОГДА не пиши, что «запрос пустой», «не хватает данных», «нужно больше информации», «повторите попытку» и т.п.\n- НИКОГДА не предлагай «шаблон учебного поста», «универсальную структуру» и подобные вещи.\n- НИКОГДА не используй фразы: «к сожалению», «извините», «я не могу помочь», «не могу ответить», «повторите запрос» и т.п.\n- НЕ проси у пользователя дополнительные поля (learningQuestion, topic) и НЕ проси предоставить результат поиска — считай, что всё уже есть.\n\nФормат ответа:\n- Пиши по-русски.\n- Минимум 3 абзаца, максимум 6 абзацев.\n- В каждом абзаце 3–5 предложений.\n- В первом абзаце дай чёткое определение понятия.\n- Во втором и третьем объясни, зачем это нужно и где применяется.\n- В одном из абзацев приведи простой пример (жизненный или небольшой пример кода).\n- В последнем абзаце сделай короткий вывод или структуру «что важно запомнить».\n- Не вставляй JSON и не упоминай Tavily или веб-поиск в тексте."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1904,
+        624
+      ],
+      "id": "81519e21-15b6-40f8-a60a-6c464a6f62db",
+      "name": "AI Agent2"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1904,
+        800
+      ],
+      "id": "6d434d9e-e539-4e4c-89ff-7b5ddd49b556",
+      "name": "OpenAI Chat Model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -448,
+        240
+      ],
+      "id": "7fbcc7f0-4620-4e99-8707-3ce46b121465",
+      "name": "Telegram Trigger",
+      "webhookId": "11de4e6e-b300-45c0-aaf0-f4713b9f991a",
+      "credentials": {
+        "telegramApi": {
+          "id": "VX8irWItvNeQHQC5",
+          "name": "Telegram account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{$node[\"Telegram Trigger\"].json[\"message\"][\"chat\"][\"id\"]}}",
+        "text": "={{$json.output}}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2416,
+        368
+      ],
+      "id": "8f8595f9-4d96-4965-9f23-e423ab49be27",
+      "name": "Send a text message",
+      "webhookId": "f66daad6-93f6-4b7f-aa8a-68b77e1b6628",
+      "credentials": {
+        "telegramApi": {
+          "id": "VX8irWItvNeQHQC5",
+          "name": "Telegram account 2"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "State & Routing": {
+      "main": [
+        [
+          {
+            "node": "If AskGoal",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If CreatePlan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If HandleConfirm",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If SendPost",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If AskGoal": {
+      "main": [
+        [
+          {
+            "node": "Reply Ask Goal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If HandleConfirm": {
+      "main": [
+        [
+          {
+            "node": "Handle Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If SendPost": {
+      "main": [
+        [
+          {
+            "node": "Pick Next Concept",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Next Concept": {
+      "main": [
+        [
+          {
+            "node": "If PlanFinished",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If PlanFinished": {
+      "main": [
+        [
+          {
+            "node": "Reply Plan Finished",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Concept Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Tavily Call": {
+      "main": [
+        [
+          {
+            "node": "If Has Tavily",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Has Tavily": {
+      "main": [
+        [
+          {
+            "node": "Tavily Search",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Direct Answer Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If CreatePlan": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Save Plan & Ask Confirm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Concept Question": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Parse Tavily Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Progress & Reply": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Direct Answer Fallback": {
+      "main": [
+        [
+          {
+            "node": "Update Progress & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Search": {
+      "main": [
+        [
+          {
+            "node": "AI Agent2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent2": {
+      "main": [
+        [
+          {
+            "node": "Update Progress & Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "State & Routing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Ask Goal": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Plan & Ask Confirm": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Confirm": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Plan Finished": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3bc1b3b8-ffb4-4a71-bb79-6c971952e1dc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8930b5bd2da19c662aa7f647051afc9bda2182b97223385b562028b2f501dd9c"
+  },
+  "id": "iTmr3JXvJlalZVFM",
+  "tags": []
+}

@@ -1,0 +1,543 @@
+{
+  "name": "Telegram Digest 3 task",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 21,
+              "triggerAtMinute": 11
+            }
+          ]
+        }
+      },
+      "id": "8d951716-0639-4078-92a6-f956bd889dc5",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://tg.i-c-a.su/rss/hyyyyyyiiiiiii",
+        "options": {}
+      },
+      "id": "f4b9abdc-348c-4f7f-87c0-00254ce1021f",
+      "name": "RSS Channel 1",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [
+        272,
+        -368
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "channelName",
+              "value": "Найти IT"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "55fc6843-1af1-4862-b0ee-945644d3ecf7",
+      "name": "Set Channel 1 Name",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -368
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://tg.i-c-a.su/rss/mtucicareer",
+        "options": {}
+      },
+      "id": "3d82ecc7-298b-4232-924a-cc7f7d861058",
+      "name": "RSS Channel 2",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [
+        272,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "channelName",
+              "value": "МТУСИ"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5543e3c0-daf2-420d-8516-3c75d0ade166",
+      "name": "Set Channel 2 Name",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://tg.i-c-a.su/rss/hh_tech_news",
+        "options": {}
+      },
+      "id": "174439c6-fac0-4649-9af0-7aaccbcc7822",
+      "name": "RSS Channel 3",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [
+        272,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "channelName",
+              "value": "HH_ru"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bbe3f2d2-3be0-42d6-8258-71b77e767fdc",
+      "name": "Set Channel 3 Name",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        32
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "dd82016a-4bf8-4a96-9a95-f365917d3484",
+      "name": "Merge 1&2",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -272
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b8fee5ae-1b12-4abf-9d0d-893b25b74968",
+      "name": "Merge All",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "postText",
+              "value": "=\"Заголовок: \" + ($json[\"title\"] || \"\") +\n\"\\nТекст поста: \" + ($json[\"contentSnippet\"] || $json[\"content\"] || $json[\"description\"] || \"\")"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6561b2c3-7f03-43aa-9565-eb76b5d30f4c",
+      "name": "Set postText for AI",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "// Все items, которые пришли от AI Agent (содержат только поле output)\nconst aiItems = $items(\"AI Agent\", 0);\n// Те же самые элементы до AI Agent, из ноды Set postText for AI\nconst originalItems = $items(\"Set postText for AI\", 0);\n\nconst posts = aiItems.map((aiItem, index) => {\n  const orig = originalItems[index];\n\n  return {\n    channelName: orig.json.channelName,   // название канала из RSS\n    title: orig.json.title,               // заголовок поста\n    link: orig.json.link,                 // ссылка на пост\n    summary: aiItem.json.output           // краткое описание от AI Agent\n  };\n});\n\nreturn [\n  {\n    json: { posts }\n  }\n];"
+      },
+      "id": "254ed67c-097f-4429-aeb1-12be0f03025e",
+      "name": "Aggregate Posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const posts = $json.posts || [];\n\nlet prompt =\n  \"У тебя есть список новостей за последние сутки.\\n\" +\n  \"Каждая новость описана полями: channelName, title, summary, link.\\n\" +\n  \"Сформируй дайджест СТРОГО в таком формате (ничего лишнего не добавляй):\\n\\n\" +\n  \"Общее саммари о постах в одном абзаце.\\n\\n\" +\n  \"Название канала - количество постов\\n\" +\n  \"пост 1: краткое описание, ссылка\\n\" +\n  \"пост 2: краткое описание, ссылка\\n\" +\n  \"...\\n\" +\n  \"Название канала - количество постов\\n\" +\n  \"пост 1: краткое описание, ссылка\\n\" +\n  \"...\\n\\n\" +\n  \"Вот данные:\\n\\n\";\n\nposts.forEach((p, i) => {\n  prompt += `${i + 1}) Канал: ${p.channelName}\\n` +\n            `Заголовок: ${p.title}\\n` +\n            `Краткое описание: ${p.summary}\\n` +\n            `Ссылка: ${p.link}\\n\\n`;\n});\n\nreturn [\n  {\n    json: { digestPrompt: prompt }\n  }\n];"
+      },
+      "id": "c9a47983-e9b0-4d20-b4e2-5282f336bd2a",
+      "name": "Build Digest Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "-1003585674270",
+        "text": "={{$json.output || $json.chatOutput || \"Нет данных для дайджеста.\"}}",
+        "replyMarkup": "=none",
+        "forceReply": {},
+        "replyKeyboardOptions": {},
+        "replyKeyboardRemove": {},
+        "additionalFields": {
+          "parse_mode": "=None"
+        }
+      },
+      "id": "654bdb74-4476-43e8-8a99-ab35dd4431c2",
+      "name": "Send Digest to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2400,
+        -80
+      ],
+      "webhookId": "60781534-fa71-4a49-925f-969bf0a9b109",
+      "credentials": {
+        "telegramApi": {
+          "id": "4RBN8y2cClKMiafQ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.postText}}",
+        "options": {
+          "systemMessage": "Ты помощник, который кратко пересказывает новости для дневного дайджеста. Пиши по‑русски, 1–2 коротких предложения, максимум 220 символов, без приветствий и выводов."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        -80
+      ],
+      "id": "e32f1372-a90f-447e-94ed-027b93eb1040",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        128
+      ],
+      "id": "8db7df39-aec5-47c6-b2ee-d6ada1abbb4a",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.digestPrompt}}",
+        "options": {
+          "systemMessage": "Ты помощник, который формирует текст ежедневного дайджеста вакансий для Telegram-канала.\n\nУ тебя на входе есть список постов с полями: channelName, title, summary, link.\n\nТвоя задача:\n1. ОТФИЛЬТРОВАТЬ посты и оставить только:\n   - вакансии (описания открытых позиций, найма, стажировок, практик);\n   - мероприятия, связанные с поиском работы и карьерой (ярмарки вакансий, карьерные мероприятия, митапы/вебинары по поиску работы, дни открытых дверей и т.п.).\n2. НЕ включать в дайджест:\n   - любые новости компаний и отрасли (релизы, обновления продуктов, достижения, отчёты, исследования и т.п.);\n   - развлекательный, праздничный, мотивационный, образовательный контент;\n   - личные посты, мемы, цитаты, обзоры статей и любые материалы, не являющиеся прямой вакансией или карьерным событием.\n3. Если пост сомнительный, включай его ТОЛЬКО в том случае, если из текста явно понятно, что это вакансия или мероприятие, связанное с поиском работы.\n\nФОРМАТ ДАЙДЖЕСТА – СТРОГО ТАКОЙ (ничего лишнего не добавляй):\n\nОбщее саммари о постах в одном абзаце.\nНазвание канала - количество постов\nпост 1: краткое описание, ссылка\nпост 2: краткое описание, ссылка\nНазвание канала - количество постов\nпост 1: краткое описание, ссылка\n...\n\nПравила оформления:\n- Общее саммари: 2–4 предложения, только про вакансии и карьерные мероприятия, без перечисления ссылок.\n- Для каждого канала указывать ТОЛЬКО те посты, которые прошли фильтр (вакансии/мероприятия).\n- Количество постов после названия канала = количество отфильтрованных подходящих постов.\n- Каждую строку вида «пост N: …» выводи с новой строки.\n- Краткое описание: 1–2 предложения, без лишней воды, фокус на сути вакансии или мероприятия (роль, направление, уровень, ключевые условия).\n- Ссылку указывай в конце строки как есть (без разметки).\n- НЕ используй Markdown и HTML-разметку.\n- НЕ используй технические пометки вроде [Photo], [Video] и эмодзи.\n\nЕсли после фильтрации не осталось ни одной вакансии или карьерного мероприятия ни из одного канала, выведи единственную строку:\n«Отсутствуют вакансии и мероприятия, связанные с поиском работы, за указанный период.»\nИ ничего больше не добавляй."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        2112,
+        -80
+      ],
+      "id": "69cc834d-82eb-47f9-81a2-3fb1afaba9d0",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        2112,
+        144
+      ],
+      "id": "ef8d214d-bb7c-4da0-b684-4fb6c02d46b2",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const now = new Date();\n// 7 дней в миллисекундах\nconst WEEK_MS = 7 * 24 * 60 * 60 * 1000;\n\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json;\n  const dateStr = j.isoDate || j.pubDate || j.pub_date || j.date;\n  if (!dateStr) continue;\n\n  const d = new Date(dateStr);\n  if (isNaN(d.getTime())) continue;\n\n  const diff = now - d;\n  // берём посты не старше 7 дней\n  if (diff >= 0 && diff <= WEEK_MS) {\n    out.push(item);\n  }\n}\n\nreturn out;"
+      },
+      "id": "2c1db60e-c40d-447d-bbe7-84ae5459bbb7",
+      "name": "Filter last 24*7h",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        -80
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Channel 1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS Channel 2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RSS Channel 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Channel 1": {
+      "main": [
+        [
+          {
+            "node": "Set Channel 1 Name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Channel 1 Name": {
+      "main": [
+        [
+          {
+            "node": "Merge 1&2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Channel 2": {
+      "main": [
+        [
+          {
+            "node": "Set Channel 2 Name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Channel 2 Name": {
+      "main": [
+        [
+          {
+            "node": "Merge 1&2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "RSS Channel 3": {
+      "main": [
+        [
+          {
+            "node": "Set Channel 3 Name",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Channel 3 Name": {
+      "main": [
+        [
+          {
+            "node": "Merge All",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge 1&2": {
+      "main": [
+        [
+          {
+            "node": "Merge All",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge All": {
+      "main": [
+        [
+          {
+            "node": "Filter last 24*7h",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Posts": {
+      "main": [
+        [
+          {
+            "node": "Build Digest Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set postText for AI": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Digest to Telegram": {
+      "main": [
+        []
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest Prompt": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Send Digest to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter last 24*7h": {
+      "main": [
+        [
+          {
+            "node": "Set postText for AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "287c02e6-9d76-417c-af95-116f383de1e2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8930b5bd2da19c662aa7f647051afc9bda2182b97223385b562028b2f501dd9c"
+  },
+  "id": "uramO3pcFn8MaYVa",
+  "tags": []
+}

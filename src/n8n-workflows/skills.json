@@ -1,0 +1,357 @@
+{
+  "name": "HH Weekly Skills Digest (GigaChat Agents)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtHour": 21
+            },
+            {}
+          ]
+        }
+      },
+      "id": "f16abef5-c747-4458-baf8-a5363d96c0fd",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.hh.ru/vacancies",
+        "options": {},
+        "queryParametersUi": {
+          "parameter": [
+            {
+              "name": "text",
+              "value": "data scientist"
+            },
+            {
+              "name": "area",
+              "value": "1"
+            },
+            {
+              "name": "period",
+              "value": "7"
+            },
+            {
+              "name": "per_page",
+              "value": "3"
+            },
+            {
+              "name": "page",
+              "value": "0"
+            }
+          ]
+        }
+      },
+      "id": "2e5bc59c-764e-4821-9eeb-4ee8739333ae",
+      "name": "Get HH Vacancies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        80,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const res = items[0].json;\nconst vacancies = res.items || [];\n\n// Ограничитель на этапе отладки\nconst LIMIT = 3;\nconst selected = vacancies.slice(0, LIMIT);\n\nreturn selected.map(v => ({ json: v }));"
+      },
+      "id": "e3d6183d-22a5-4646-812f-d09ad8528f23",
+      "name": "Split Vacancies",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        272,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "vacancyText",
+              "value": "=\"Город: \" + (($json[\"area\"] && $json[\"area\"][\"name\"]) || \"\") +\n\"\\nФормат работы: \" + (($json[\"schedule\"] && $json[\"schedule\"][\"name\"]) || \"\") +\n\"\\nНазвание вакансии: \" + ($json[\"name\"] || \"\") +\n\"\\nОбязанности: \" + (($json[\"snippet\"] && $json[\"snippet\"][\"responsibility\"]) || \"\") +\n\"\\nТребования: \" + (($json[\"snippet\"] && $json[\"snippet\"][\"requirement\"]) || \"\")"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "02fc4618-c389-4389-8db0-f4523c444c78",
+      "name": "Prepare Vacancy Text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "// Все ответы AI по вакансиям приходят из предыдущей ноды (AI Agent)\nconst aiItems = items;\nconst totalVacancies = aiItems.length;\n\n// Счётчик навыков\nconst counts = {};\n\n// Функция нормализации строки-навыка\nfunction normalizeSkill(raw) {\n  if (!raw) return '';\n\n  let s = raw.toLowerCase().trim();\n\n  // Явно отбрасываем строки, которые точно не навыки\n  if (\n    s.startsWith('город:') ||\n    s.startsWith('формат работы:') ||\n    s.startsWith('название вакансии:') ||\n    s.startsWith('требования:')\n  ) {\n    return '';\n  }\n\n  // Выкидываем извинения и мета-текст\n  if (\n    s.includes('извини') ||\n    s.includes('извините') ||\n    s.includes('к сожалению') ||\n    s.includes('нет подходящих') ||\n    s.includes('навыков нет')\n  ) {\n    return '';\n  }\n\n  // Убираем типичные префиксы\n  s = s\n    .replace(/^требования:\\s*/g, '')\n    .replace(/^опыт работы с\\s*/g, '')\n    .replace(/^опыт работы в\\s*/g, '')\n    .replace(/^опыт работы\\s*/g, '')\n    .replace(/^знание\\s*/g, '')\n    .replace(/^знания\\s*/g, '')\n    .replace(/^умение работать с\\s*/g, '')\n    .replace(/^работа с\\s*/g, '')\n    .trim();\n\n  // Маппинг по ключевым словам внутри строки\n  if (s.includes('python')) return 'python';\n  if (s.includes('postgresql') || s.includes('postgres')) return 'postgresql';\n  if (s.includes('sql')) return 'sql';\n  if (s.includes('pandas')) return 'pandas';\n  if (s.includes('numpy')) return 'numpy';\n  if (s.includes('scikit-learn') || s.includes('sklearn')) return 'scikit-learn';\n  if (s.includes('machine learning') || s.includes('машинное обучение')) return 'machine learning';\n  if (s.includes('data science') || s.includes('анализ данных')) return 'data science';\n  if (s.includes('statistics') || s.includes('статистика')) return 'statistics';\n\n  // Точный маппинг\n  const synonymMap = {\n    'python': 'python',\n    'питон': 'python',\n    'py': 'python',\n    'sql': 'sql',\n    'postgres': 'postgresql',\n    'postgresql': 'postgresql',\n    'js': 'javascript',\n    'javascript': 'javascript',\n  };\n\n  if (synonymMap[s]) {\n    return synonymMap[s];\n  }\n\n  if (!s) return '';\n\n  return s;\n}\n\n// Основной цикл по всем ответам агента\nfor (const item of aiItems) {\n  const text = (item.json.output || \"\").toLowerCase();\n\n  // Разбиваем по строкам\n  const parts = text\n    .replace(/[;,]/g, '\\n')\n    .split(/\\n+/)\n    .map(s => s.trim())\n    .filter(Boolean);\n\n  for (let rawSkill of parts) {\n    const skill = normalizeSkill(rawSkill);\n    if (!skill) continue;\n\n    counts[skill] = (counts[skill] || 0) + 1;\n  }\n}\n\n// Формируем отсортированный массив навыков\nconst skillsArray = Object.entries(counts).map(([skill, count]) => ({ skill, count }));\nskillsArray.sort((a, b) => b.count - a.count);\n\n// ВОТ ТУТ ВАЖНЫЙ RETURN\nreturn [\n  {\n    json: {\n      totalVacancies,\n      skills: skillsArray\n    }\n  }\n];"
+      },
+      "id": "bd910618-628d-473a-9b2a-8235914de4d4",
+      "name": "Aggregate Skills",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        912,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const totalVacancies = $json.totalVacancies || 0;\nconst skills = $json.skills || [];\n\nconst limited = skills.slice(0, 50);\n\nlet text = \"Всего обработано \" + totalVacancies + \" вакансий.\\n\";\ntext += \"Ниже список навыков с количеством вхождений:\\n\\n\";\ntext += limited.map(s => s.skill + \" - \" + s.count).join(\"\\n\");\n\nreturn [\n  {\n    json: {\n      totalVacancies,\n      skillsPrompt: text\n    }\n  }\n];"
+      },
+      "id": "3cadcabd-c6ac-4359-b0ee-8a3bcbb0852d",
+      "name": "Build Skills Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1072,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "-1003585674270",
+        "text": "={{$json.output || \"Отсутствуют необходимые данные для формирования дайджеста.\"}}",
+        "additionalFields": {}
+      },
+      "id": "ca12960d-92e6-475e-be4e-4cf62dc64287",
+      "name": "Send Digest to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        -32
+      ],
+      "webhookId": "011de2eb-00b8-4a89-a462-10f01867ab13",
+      "credentials": {
+        "telegramApi": {
+          "id": "4RBN8y2cClKMiafQ",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.vacancyText}}",
+        "options": {
+          "systemMessage": "Ты NLP-помощник, который извлекает профессиональные навыки из текста вакансии.\n\nНа входе: город, формат работы, название вакансии, обязанности и требования.\n\nТвоя задача:\n\n1) Отфильтровать подходящие вакансии:\n   - Оставлять ТОЛЬКО вакансии по направлениям data science, machine learning, AI/ИИ, анализ данных, data engineer, ML engineer, MLOps, deep learning, computer vision, NLP.\n   - Считать вакансию data science, если по названию, обязанностям или требованиям явно видно, что это работа с анализом данных, моделями, машинным обучением, нейросетями и т.п.\n   - Оставлять ТОЛЬКО вакансии:\n       • где город = Москва (строка вида «Город: Москва»)\n       ИЛИ\n       • формат работы явно удалённый (в тексте есть слова «Удаленная работа», «удалённая», «remote», «дистанционная работа» и т.п.).\n   - ЕСЛИ вакансия НЕ относится к data science/ML/AI ИЛИ не в Москве и не удалённая — верни ПОЛНОСТЬЮ ПУСТОЙ ОТВЕТ (никакого текста вообще).\n\n2) Для подходящих вакансий извлечь профессиональные навыки и технологии, относящиеся к data science / ML / AI:\n   - языки программирования (python, r и т.п.);\n   - библиотеки и фреймворки (pandas, numpy, scikit-learn, pytorch, tensorflow и т.п.);\n   - базы данных (postgresql, clickhouse, sql и т.п.);\n   - инструменты и платформы (airflow, mlflow, docker, kubernetes и т.п.);\n   - методы и области (machine learning, deep learning, nlp, computer vision, data analysis, статистика и т.п.).\n\n   Игнорируй:\n   - soft skills и общие фразы (ответственность, коммуникабельность, стрессоустойчивость, умение работать в команде и т.п.);\n   - любые строки про город, формат работы, название вакансии и текст «требования: ...» — они НЕ являются навыками;\n   - требования, не относящиеся к data science/ML (например, чисто продуктовый менеджмент без анализа данных, HR, продажи и т.п.);\n   - упоминания праздников, мотивационных фраз и новостей.\n\nТребования к ответу для ПОДХОДЯЩИХ вакансий:\n- Пиши ТОЛЬКО список навыков, по одному на строку.\n- Без нумерации, тире, комментариев и дополнительного текста.\n- Каждый навык — в нижнем регистре.\n- Если в строке исходного текста есть фраза вида «опыт работы с python», «опыт работы c sql», «знание python» и т.п., в ответе укажи ТОЛЬКО сам навык: «python», «sql» и т.д.\n- По возможности приводи к единому виду:\n  \"python\", \"питон\", \"py\" -> \"python\";\n  \"javascript\", \"js\" -> \"javascript\";\n  \"sql\" -> \"sql\";\n  \"machine learning\", \"машинное обучение\" -> \"machine learning\".\n- Не повторяй один и тот же навык несколько раз.\n\nОЧЕНЬ ВАЖНО:\n- Если вакансия НЕ подходит по тематике ИЛИ по локации — верни ПУСТОЙ ОТВЕТ.\n- НИКОГДА не используй слова «извини», «извините», «к сожалению», «нет подходящих навыков» и т.п.\n- Не пиши никаких пояснений, только навыки или полностью пустой ответ."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        624,
+        -32
+      ],
+      "id": "dd25d3cf-4ee9-49d6-a57e-5b0cd64a31cd",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.skillsPrompt}}",
+        "options": {
+          "systemMessage": "Ты помощник, который формирует еженедельный дайджест по навыкам из вакансий.\n\nНа входе у тебя есть число обработанных вакансий и список навыков с количеством вхождений в формате:\n<навык> - <количество>\n\nТвоя задача:\n1. На основе этих данных выбрать TOP-15 навыков с наибольшим количеством вхождений (или меньше, если навыков меньше 15).\n2. Сформировать текст дайджеста СТРОГО в следующем формате (ничего лишнего не добавляй):\n\nНа этой неделе я спарсил N свежих вакансий по выбранному тобой направлению. Самыми популярными являются следующие требования:\n\nтребование 1: количество раз\nтребование 2: количество раз\nтребование 3: количество раз\n...\n\nГде:\n- вместо N подставляешь фактическое число обработанных вакансий;\n- вместо \"требование X\" — название навыка;\n- вместо \"количество раз\" — точное число вхождений для этого навыка и слово \"раз\" или \"раза\" по-русски.\n\nПравила:\n- Не добавляй никаких других комментариев, заголовков, маркированных списков, Markdown или HTML.\n- Не используй эмодзи.\n- Не повторяй навыки.\n- Если после анализа оказалось меньше 15 навыков, выведи только доступное количество.\n\nЕсли в данных вообще нет ни одного навыка, выведи единственную строку:\n«Отсутствуют необходимые данные для формирования дайджеста.»"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        -32
+      ],
+      "id": "90fa92dc-11ee-4cee-981d-1b8d3bea1cf5",
+      "name": "AI Agent1"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        176
+      ],
+      "id": "dd04e117-c720-4440-83c7-54159264a5b1",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "GigaChat/GigaChat-2-Max",
+          "mode": "list",
+          "cachedResultName": "GigaChat/GigaChat-2-Max"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        176
+      ],
+      "id": "807f9bd8-ef5c-49b2-8882-1daf413ebef2",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "pQKygUhEoN1rkHmR",
+          "name": "OpenAi account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get HH Vacancies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get HH Vacancies": {
+      "main": [
+        [
+          {
+            "node": "Split Vacancies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Vacancies": {
+      "main": [
+        [
+          {
+            "node": "Prepare Vacancy Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Skills": {
+      "main": [
+        [
+          {
+            "node": "Build Skills Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Vacancy Text": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Skills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Skills Prompt": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Send Digest to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e65d0082-6580-4b7f-9d4b-df738e47d5bf",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8930b5bd2da19c662aa7f647051afc9bda2182b97223385b562028b2f501dd9c"
+  },
+  "id": "4uokFLMFyTbi7MN9",
+  "tags": []
+}
